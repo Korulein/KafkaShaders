@@ -69,7 +69,7 @@ void main() {
 
 	// 3. Near side of an edge = strongly negative
 	float bend = min(bendX, bendY);
-	float edge = step(OUTLINE_THRESHOLD, -bend);
+		float edge = smoothstep(OUTLINE_THRESHOLD * 0.5, OUTLINE_THRESHOLD * 1.5, -bend);
 
 	color.rgb = mix(color.rgb, vec3(0.0), edge * OUTLINE_STRENGTH);
 
