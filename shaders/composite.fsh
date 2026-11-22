@@ -15,6 +15,7 @@
 #define OUTLINE_THRESHOLD 0.05  // Edge sensitivity: smaller = more lines [0.02 0.05 0.10 0.20]
 #define OUTLINE_STRENGTH 1.0    // How dark the lines are [0.25 0.5 0.75 1.0]
 #define GREYSCALE               // Korulein's original greyscale effect
+#define SATURATION 0.1          // Saturation Scaling [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 ]
 
 uniform sampler2D colortex0;   // the image drawn so far
 uniform sampler2D depthtex0;   // depth of everything, translucents included
@@ -42,7 +43,7 @@ void main() {
 
 #ifdef GREYSCALE
 	float grey = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
-	color.rgb = vec3(grey);
+	color.rgb = mix(vec3(grey), color.rgb, SATURATION);
 #endif
 
 #ifdef OUTLINES
@@ -55,14 +56,23 @@ void main() {
 	float n2 = linearDepth(texcoord + vec2(0.0,  px.y));
 	float n3 = linearDepth(texcoord + vec2(0.0, -px.y));
 
-	// Only count neighbours FURTHER away than this pixel, so the line
-	// sits on the closer object's edge and the sky never gets lines.
-	float jump = max(max(n0, n1), max(n2, n3)) - centre;
+	// 1. Turn each depth into 1/depth ("r" for reciprocal)
+	float rc = 1.0 / centre;
+	float r0 = 1.0 / n3;   // right
+	float r1 = 1.0 / n2;   // left
+	float r2 = 1.0 / n0;   // up
+	float r3 = 1.0 / n1;   // down
 
-	// Relative jump: 1 block behind at 2 m is a big edge, 1 block
-	// behind at 200 m is not. A fixed threshold can't handle both.
-	float edge = step(OUTLINE_THRESHOLD, jump / centre);
+	// 2. left + right - 2 x centre, divided by rc to keep it relative
+	float bendX = (r0 + r1 - 2.0 * rc) / rc;   // left-right pair
+	float bendY = (r2 + r3 - 2.0 * rc) / rc;   // up-down pair
+
+	// 3. Near side of an edge = strongly negative
+	float bend = min(bendX, bendY);
+	float edge = step(OUTLINE_THRESHOLD, -bend);
 
 	color.rgb = mix(color.rgb, vec3(0.0), edge * OUTLINE_STRENGTH);
+
+	
 #endif
 }
