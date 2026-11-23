@@ -11,11 +11,11 @@
 
 // ---- Options (Iris shows these in the shader options menu) ----------
 #define OUTLINES                // Draw block outlines
-#define OUTLINE_THICKNESS 1.0   // Line thickness in pixels [0.5 1.0 1.5 2.0 3.0]
+#define OUTLINE_THICKNESS 2.0   // Line thickness in pixels [0.5 1.0 1.5 2.0 3.0]
 #define OUTLINE_THRESHOLD 0.05  // Edge sensitivity: smaller = more lines [0.02 0.05 0.10 0.20]
 #define OUTLINE_STRENGTH 1.0    // How dark the lines are [0.25 0.5 0.75 1.0]
 #define GREYSCALE               // Korulein's original greyscale effect
-#define SATURATION 0.1          // Saturation Scaling [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 ]
+#define SATURATION 0.6          // Saturation Scaling [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 ]
 
 uniform sampler2D colortex0;   // the image drawn so far
 uniform sampler2D depthtex0;   // depth of everything, translucents included
