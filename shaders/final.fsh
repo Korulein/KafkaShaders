@@ -2,8 +2,12 @@
 
 // FXAA based on "Implementing FXAA" by Simon Rodriguez (blog)
 // and his Rendu renderer (MIT). Ported to Iris by Korulein.
+// 13 Dec 2026, Claude-written: FXAA_OUTLINES_ONLY (only smooth pixels on
+// or next to an outline, so textures stay sharp) and a lower, adjustable
+// SUBPIXEL_QUALITY (1.0 blurred the whole image).
 
 uniform sampler2D colortex0;
+uniform sampler2D colortex1;   // outline mask written by composite
 uniform float viewWidth;
 uniform float viewHeight;
 
@@ -13,9 +17,10 @@ layout(location = 0) out vec4 color;
 #define EDGE_THRESHOLD_MIN 0.0312
 #define EDGE_THRESHOLD_MAX 0.063
 #define ITERATIONS 12
-#define SUBPIXEL_QUALITY 1.0
+#define SUBPIXEL_QUALITY 0.5     // How much FXAA softens single pixels [0.0 0.25 0.5 0.75 1.0]
 #define QUALITY(q) ((q) < 5 ? 1.0 : ((q) > 5 ? ((q) < 10 ? 2.0 : ((q) < 11 ? 4.0 : 8.0)) : 1.5))
-#define FXAA
+#define FXAA                     // Anti-aliasing on the outlines
+#define FXAA_OUTLINES_ONLY       // Only smooth outlines, leave textures sharp
 
 float rgb2luma(vec3 rgb) {
     return sqrt(dot(rgb, vec3(0.299, 0.587, 0.114)));
@@ -29,6 +34,21 @@ void main() {
 #endif
 vec2 inverseScreenSize = 1.0 / vec2(viewWidth, viewHeight);
 vec3 colorCenter = texture(colortex0,texcoord).rgb;
+
+#ifdef FXAA_OUTLINES_ONLY
+// [Claude, 13 Dec] Skip every pixel that is not on an outline or right
+// next to one. The mask comes from composite; checking the neighbours
+// lets FXAA blend the pixels on both sides of a line.
+float lineHere = texture(colortex1, texcoord).r;
+lineHere = max(lineHere, textureOffset(colortex1, texcoord, ivec2( 1, 0)).r);
+lineHere = max(lineHere, textureOffset(colortex1, texcoord, ivec2(-1, 0)).r);
+lineHere = max(lineHere, textureOffset(colortex1, texcoord, ivec2( 0, 1)).r);
+lineHere = max(lineHere, textureOffset(colortex1, texcoord, ivec2( 0,-1)).r);
+if (lineHere < 0.01) {
+    color = vec4(colorCenter, 1.0);
+    return;
+}
+#endif
 
 // Luma at the current fragment
 float lumaCenter = rgb2luma(colorCenter);

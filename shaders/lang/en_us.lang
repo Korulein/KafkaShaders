@@ -1,0 +1,49 @@
+# 13 Dec 2026, Claude-written: readable names for the options menu.
+screen.OUTLINES_SCREEN=Outlines
+screen.FOG_SCREEN=Fog
+screen.SMOG_SCREEN=Smog
+screen.WATER_SCREEN=Water
+screen.COLOUR_SCREEN=Colour
+screen.AA_SCREEN=Anti-aliasing
+screen.DEBUG_SCREEN=Debug
+
+option.OUTLINES=Outlines
+option.OUTLINE_THICKNESS=Line Thickness (up close)
+option.OUTLINE_THIN_START=Thinning Start (blocks)
+option.OUTLINE_MIN_THICKNESS=Thinnest Line
+option.OUTLINE_THRESHOLD=Edge Sensitivity
+option.OUTLINE_STRENGTH=Line Darkness
+option.OUTLINE_FADE=Fade Lines with Distance
+option.OUTLINE_FADE_START=Fade Start (blocks)
+option.OUTLINE_FADE_END=Fade End (blocks)
+
+option.FOG=Distance Fog
+option.FOG_DENSITY=Fog Density
+option.FOG_EDGE=Hide World Edge
+option.FOG_EDGE_START=Edge Fog Start (share of render distance)
+option.FOG_EDGE_MARGIN=Edge Fog Solid Before Edge (blocks)
+
+option.SMOG=Smog Sky
+option.SMOG_DAY=Day Brightness
+option.SMOG_NIGHT=Night Brightness
+option.SMOG_SHOW_THROUGH=Sun and Moon Through Smog
+option.SMOG_LAYER=Smog Layer
+option.SMOG_LAYER_START=Layer Start (blocks above Y -64)
+option.SMOG_LAYER_THICKNESS=Layer Thickness (blocks)
+option.SMOG_LAYER_MAX=Layer Maximum
+
+option.WATER_TINT=Brackish Water
+option.WATER_R=Water Red
+option.WATER_G=Water Green
+option.WATER_B=Water Blue
+option.WATER_BRIGHTNESS=Water Brightness
+option.WATER_OPACITY=Water Opacity
+
+option.GREYSCALE=Desaturation
+option.SATURATION=Saturation
+
+option.FXAA=FXAA
+option.FXAA_OUTLINES_ONLY=Outlines Only
+option.SUBPIXEL_QUALITY=Sub-pixel Softening
+
+option.DEBUG_MASKS=Show Masks
