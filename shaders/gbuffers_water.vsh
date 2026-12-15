@@ -7,6 +7,7 @@ out vec2 lmcoord;
 out vec2 texcoord;
 out vec4 glcolor;
 flat out float isWater;
+out vec3 viewPos;   // [Claude, 15 Dec] position relative to the camera, for per-pane fog
 
 void main() {
 	gl_Position = ftransform();
@@ -14,4 +15,5 @@ void main() {
 	lmcoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;
 	glcolor = gl_Color;
 	isWater = (abs(mc_Entity.x - 10001.0) < 0.5) ? 1.0 : 0.0;
+	viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;   // [Claude, 15 Dec]
 }

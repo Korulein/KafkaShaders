@@ -17,6 +17,13 @@
 //         is measured from the bottom of the world, so no negative values.
 //         Then: lines get thinner with distance (OUTLINE_THIN_START,
 //         OUTLINE_MIN_THICKNESS); the strength fade is now optional.
+//         15 Dec 2026, Claude-written: glass and water get their own layer
+//         (colortex3, filled by gbuffers_water). Scene behind the glass
+//         uses depthtex1, the glass uses depthtex0, then the glass is laid
+//         on top. Fixes lines, fog and smog sky disappearing behind glass.
+//         Outline and fog maths moved into functions, otherwise unchanged.
+//         v2 (same day): fog maths moved to lib/kafka_fog.glsl; glass is now
+//         fogged per pane in gbuffers_water instead of here.
 // WHAT:   Depth-based outlines -> fog -> desaturation.
 // REF:    LearnOpenGL "Depth testing" (linearising depth).
 // =====================================================================
@@ -52,9 +59,12 @@
 
 //#define DEBUG_MASKS           // Red = where FXAA may smooth, green = name tags, yellow = smog layer
 
-uniform sampler2D colortex0;   // the image drawn so far
+uniform sampler2D colortex0;   // the image drawn so far, without glass and water (those are in colortex3)
 uniform sampler2D colortex2;   // flags: g = name tag (written in gbuffers_entities_translucent)
-uniform sampler2D depthtex0;   // depth of everything, translucents included
+uniform sampler2D colortex3;   // [Claude, 15 Dec] glass and water, from gbuffers_water: colour already multiplied by alpha, a = how much they cover
+uniform sampler2D depthtex0;   // depth of everything, translucents included (so: the nearest glass)
+uniform sampler2D depthtex1;   // [Claude, 15 Dec] depth without translucents (so: what's behind the glass)
+uniform sampler2D depthtex2;   // [Claude, 15 Dec] like depthtex1 but also without the held item
 uniform mat4 gbufferProjectionInverse;
 uniform mat4 gbufferModelViewInverse;
 uniform vec3 cameraPosition;
@@ -71,14 +81,31 @@ in vec2 texcoord;
 layout(location = 0) out vec4 color;        // -> colortex0, the image
 layout(location = 1) out vec4 outlineMask;  // -> colortex1, read by FXAA in final
 
+// [Claude, 15 Dec] colortex3 starts every frame empty: black, no coverage.
+// That is already the default for colortex3; written out so it's visible.
+// (Clear colours may only be declared in composite or deferred programs.)
+const vec4 colortex3ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+/*
+const int colortex3Format = RGBA8;
+*/
+
+// [Claude, 15 Dec] Fog and smog maths, shared with gbuffers_water.
+#include "/lib/kafka_fog.glsl"
+
 // Raw depth (0..1, non-linear) -> distance from the camera in blocks.
 // Undoes the projection with its inverse matrix instead of the
 // near/far formula, so it doesn't depend on which "far" value is right.
-float linearDepth(vec2 uv) {
-	float depth = texture(depthtex0, uv).r;
+// [Claude, 15 Dec] Now takes the raw depth, so the same maths works for
+// any of the depth textures.
+float linearDepthFrom(vec2 uv, float depth) {
 	vec4 ndc  = vec4(uv, depth, 1.0) * 2.0 - 1.0; // 0..1 -> -1..1
 	vec4 view = gbufferProjectionInverse * ndc;
 	return -view.z / view.w;  // view space looks down -z, so flip sign
+}
+
+// [Claude, 15 Dec] Same as before, but you pick which depth texture to read.
+float linearDepth(sampler2D depthTex, vec2 uv) {
+	return linearDepthFrom(uv, texture(depthTex, uv).r);
 }
 
 // [Claude, 13 Dec] Pixel -> position in the world (blocks), for the smog layer.
@@ -89,18 +116,10 @@ vec3 worldPosition(vec2 uv, float depth) {
 	return (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition;
 }
 
-void main() {
-	color = texture(colortex0, texcoord);
-
-	float rawDepth = texture(depthtex0, texcoord).r;
-	bool  isSky    = rawDepth >= 1.0;
-	float centre   = linearDepth(texcoord);   // distance to this pixel in blocks
-	float edge     = 0.0;
-	float tagFlag  = texture(colortex2, texcoord).g;
-	bool  isTag    = tagFlag > 0.5;
-	float layer    = 0.0;
-
-#ifdef OUTLINES
+// [Claude, 15 Dec] The outline steps from before, unchanged, moved into a
+// function so they can run on two depth textures: once for the scene and once
+// for the glass. Returns the line strength 0..1 (before name-tag handling).
+float outlineEdge(sampler2D depthTex, vec2 uv, float centre) {
 	// [Claude, 13 Dec] Thickness shrinks with distance: full thickness up to
 	// THIN_START, then thickness x (THIN_START / distance), never below
 	// MIN_THICKNESS. Every pixel works this out from its own distance, so a
@@ -110,10 +129,10 @@ void main() {
 	vec2 px = thickness / vec2(viewWidth, viewHeight);
 
 	// Neighbours up, down, left, right.
-	float n0 = linearDepth(texcoord + vec2( px.x, 0.0));
-	float n1 = linearDepth(texcoord + vec2(-px.x, 0.0));
-	float n2 = linearDepth(texcoord + vec2(0.0,  px.y));
-	float n3 = linearDepth(texcoord + vec2(0.0, -px.y));
+	float n0 = linearDepth(depthTex, uv + vec2( px.x, 0.0));
+	float n1 = linearDepth(depthTex, uv + vec2(-px.x, 0.0));
+	float n2 = linearDepth(depthTex, uv + vec2(0.0,  px.y));
+	float n3 = linearDepth(depthTex, uv + vec2(0.0, -px.y));
 
 	// 1. Turn each depth into 1/depth ("r" for reciprocal)
 	float rc = 1.0 / centre;
@@ -128,7 +147,7 @@ void main() {
 
 	// 3. Near side of an edge = strongly negative
 	float bend = min(bendX, bendY);
-	edge = smoothstep(OUTLINE_THRESHOLD * 0.5, OUTLINE_THRESHOLD * 1.5, -bend);
+	float edge = smoothstep(OUTLINE_THRESHOLD * 0.5, OUTLINE_THRESHOLD * 1.5, -bend);
 
 	// [Claude, 13 Dec] 4. Fade lines out with distance, so far-away and thin
 	//    things are not buried under lines. 1 up close, 0 past FADE_END.
@@ -137,23 +156,80 @@ void main() {
 	fade = 1.0 - smoothstep(OUTLINE_FADE_START, OUTLINE_FADE_END, centre);
 	#endif
 
+	return edge * fade;
+}
+
+// [Claude, 15 Dec] How much of a pixel turns into the far colour (0..1),
+// built from the shared fog parts in lib/kafka_fog.glsl (same maths as
+// before). Runs for the scene behind the glass, and for the nearest glass
+// (only to fade its lines). 'layer' gets the smog-layer part, for the debug view.
+float fogAmountAt(vec2 uv, float rawDepth, float dist, out float layer) {
+	float fogAmount = 0.0;
+	layer = 0.0;
+	vec3  worldPos  = worldPosition(uv, rawDepth);
+#ifdef FOG
+	fogAmount = kafkaDistanceFog(dist);
+#endif
+#ifdef FOG_EDGE
+	fogAmount = max(fogAmount, kafkaEdgeFog(worldPos));
+#endif
+#if defined SMOG && defined SMOG_LAYER
+	layer = kafkaSmogLayer(worldPos);
+	fogAmount = max(fogAmount, layer);
+#endif
+	return fogAmount;
+}
+
+void main() {
+	// [Claude, 15 Dec] Two layers. Glass and water are no longer drawn into the
+	// image (colortex0) but into their own buffer (colortex3). Each layer gets
+	// lines and fog from its own depth, then the glass is laid on top:
+	//   scene behind the glass -> depthtex1
+	//   the glass itself       -> depthtex0
+	// Before, everything used depthtex0, so anything seen through glass got the
+	// glass's distance: no lines, no fog, and the blue vanilla sky instead of
+	// smog. Pixels without glass still use depthtex0 exactly as before, so
+	// particles, name tags and other late see-through things look unchanged.
+	color = texture(colortex0, texcoord);
+
+	vec4  glass    = texture(colortex3, texcoord);  // rgb already multiplied by a
+	float glassRaw = texture(depthtex0, texcoord).r;
+
+	// The held item is drawn after the glass but sits in front of it. Where the
+	// hand is, depthtex1 (with hand) is nearer than depthtex2 (without), so
+	// leave the glass layer out there.
+	bool  isHand   = texture(depthtex1, texcoord).r < texture(depthtex2, texcoord).r;
+	bool  hasGlass = glass.a > 0.001 && !isHand;
+	float cover    = hasGlass ? glass.a : 0.0;
+
+	float rawDepth = hasGlass ? texture(depthtex1, texcoord).r : glassRaw;
+	bool  isSky    = rawDepth >= 1.0;
+	float centre   = linearDepthFrom(texcoord, rawDepth);   // distance to this pixel in blocks
+	float edge     = 0.0;   // lines on the scene
+	float glassEdge = 0.0;  // [Claude, 15 Dec] lines on the glass
+	float tagFlag  = texture(colortex2, texcoord).g;
+	bool  isTag    = tagFlag > 0.5;
+	float layer    = 0.0;
+
+#ifdef OUTLINES
+	// Samplers can't go through ?:, hence the if.
+	if (hasGlass) {
+		edge = outlineEdge(depthtex1, texcoord, centre);
+	} else {
+		edge = outlineEdge(depthtex0, texcoord, centre);
+	}
+
 	// [Claude, 13 Dec] 5. Name tags never get lines.
-	if (isTag) fade = 0.0;
-	edge *= fade;
+	if (isTag) edge = 0.0;
 
 	color.rgb = mix(color.rgb, vec3(0.0), edge * OUTLINE_STRENGTH);
 #endif
 
-	// [Claude, 13 Dec] Distance fog. x is 0 at the camera and 1 at the
-	// render distance; squaring it keeps the fog thin nearby and thick far
-	// away (exponential falloff). The sky is left alone.
 	// [Claude, 13 Dec] Smog colour: one grey, bright by day, dark at night,
 	// a little darker in rain. sin(sunAngle) is the sun's height.
 	vec3 hazeColor = fogColor;
 #ifdef SMOG
-	float sunHeight = sin(sunAngle * 6.2831853);
-	float daylight  = smoothstep(-0.1, 0.15, sunHeight);
-	hazeColor = vec3(mix(SMOG_NIGHT, SMOG_DAY, daylight)) * (1.0 - 0.3 * rainStrength);
+	hazeColor = kafkaSmogColor();   // [Claude, 15 Dec] now in lib/kafka_fog.glsl
 	if (isSky) {
 		// Replace the sky with smog; let a hint of sun, moon and stars through.
 		color.rgb = mix(hazeColor, color.rgb, SMOG_SHOW_THROUGH);
@@ -170,31 +246,32 @@ void main() {
 #endif
 
 	if (!isSky) {
-		float fogAmount = 0.0;
-		vec3  worldPos  = worldPosition(texcoord, rawDepth);
-	#ifdef FOG
-		float x = centre / far;
-		fogAmount = 1.0 - exp(-FOG_DENSITY * x * x);
-	#endif
-	#ifdef FOG_EDGE
-		// [Claude, 13 Dec] Edge-of-world fog. Chunks are loaded in columns
-		// around the player, so the world ends at a set *horizontal* distance.
-		// This fog reaches 100% a little before that, so cut-off buildings
-		// and bridges vanish into smog instead of ending in a hard line.
-		float horizontal = length(worldPos.xz - cameraPosition.xz);
-		float edgeEnd    = max(far - FOG_EDGE_MARGIN, 1.0);
-		float edgeFog    = smoothstep(edgeEnd * FOG_EDGE_START, edgeEnd, horizontal);
-		fogAmount = max(fogAmount, edgeFog);
-	#endif
-	#if defined SMOG && defined SMOG_LAYER
-		// Tall things disappear into the smog layer above them.
-		// Height is measured from the bottom of the world (Y -64).
-		float height = worldPos.y + 64.0;
-		// START + THICKNESS is always above START, so the fade is well defined.
-		layer = smoothstep(SMOG_LAYER_START, SMOG_LAYER_START + SMOG_LAYER_THICKNESS, height) * SMOG_LAYER_MAX;
-		fogAmount = max(fogAmount, layer);
-	#endif
+		float fogAmount = fogAmountAt(texcoord, rawDepth, centre, layer);
 		color.rgb = mix(color.rgb, farColor, fogAmount);
+	}
+
+	// [Claude, 15 Dec] The glass layer: lay it over the scene, then add its own
+	// lines (window frames, pane edges). Each pane was already fogged at its own
+	// distance in gbuffers_water (v2), so glass behind other glass is right too.
+	// Fogging the whole layer here used the nearest pane's distance for all of
+	// them, which left far see-through models unfogged behind a near window.
+	if (hasGlass) {
+		float glassDist  = linearDepthFrom(texcoord, glassRaw);
+		float glassLayer = 0.0;
+		float glassFog   = fogAmountAt(texcoord, glassRaw, glassDist, glassLayer);  // for the lines only
+
+		// The colour is already multiplied by coverage: result = scene x (1 - a) + glass.
+		color.rgb = color.rgb * (1.0 - glass.a) + glass.rgb;
+
+	#ifdef OUTLINES
+		// Lines found on the glass's own depth, like before this change. They
+		// fade with the glass's fog, so far-away windows don't get black lines.
+		glassEdge = outlineEdge(depthtex0, texcoord, glassDist) * (1.0 - glassFog);
+		if (isTag) glassEdge = 0.0;
+		color.rgb = mix(color.rgb, vec3(0.0), glassEdge * OUTLINE_STRENGTH);
+	#endif
+
+		layer = max(layer * (1.0 - glass.a), glassLayer);  // debug view only
 	}
 
 	// Desaturation now runs last, so the fog colour is desaturated too.
@@ -204,10 +281,12 @@ void main() {
 #endif
 
 	// Tell FXAA (in final) where the lines are.
-	outlineMask = vec4(edge, 0.0, 0.0, 1.0);
+	// [Claude, 15 Dec] Scene lines count where the glass doesn't cover them.
+	float lineMask = max(edge * (1.0 - cover), glassEdge);
+	outlineMask = vec4(lineMask, 0.0, 0.0, 1.0);
 
 #ifdef DEBUG_MASKS
-	color.rgb = mix(color.rgb, vec3(1.0, 0.0, 0.0), edge);
+	color.rgb = mix(color.rgb, vec3(1.0, 0.0, 0.0), lineMask);
 	color.rgb = mix(color.rgb, vec3(0.0, 1.0, 0.2), 0.5 * tagFlag);
 	color.rgb = mix(color.rgb, vec3(1.0, 0.9, 0.0), 0.5 * layer);
 #endif
