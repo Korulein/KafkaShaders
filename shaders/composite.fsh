@@ -24,6 +24,8 @@
 //         Outline and fog maths moved into functions, otherwise unchanged.
 //         v2 (same day): fog maths moved to lib/kafka_fog.glsl; glass is now
 //         fogged per pane in gbuffers_water instead of here.
+//         Bug fixes (15 Dec, Claude-written): underwater, the smog fog is off
+//         and a short water-coloured fog is laid over everything instead.
 // WHAT:   Depth-based outlines -> fog -> desaturation.
 // REF:    LearnOpenGL "Depth testing" (linearising depth).
 // =====================================================================
@@ -43,16 +45,51 @@
 #define FOG_DENSITY 4.0         // How thick the fog gets towards the render distance [1.0 2.0 4.0 8.0 16.0]
 #define FOG_EDGE                // Hide the edge of the loaded world
 #define FOG_EDGE_START 0.5      // Where the edge fog starts, as a share of the render distance [0.3 0.4 0.5 0.6 0.7 0.8]
-#define FOG_EDGE_MARGIN 16.0    // Blocks before the render distance where the edge fog is solid [0.0 8.0 16.0 24.0 32.0 48.0 64.0]
+#define FOG_EDGE_MARGIN 32.0    // Blocks before the render distance where the edge fog is solid [0.0 8.0 16.0 24.0 32.0 48.0 64.0]
+// [Claude, 15 Dec] Korulein's proposal: an exponent on the edge fog, so it
+// stays thin through the middle of its range and closes in fast at the end.
+#define FOG_EDGE_CURVE 1.0     // How sharply the edge fog closes in at the end: 1 = even, higher = stays thin longer, then solid at the end [1.0 1.5 2.0 2.5 3.0 4.0]
+#define HAZE_STRENGTH 0.3        // Light haze close by that never goes solid: 0 = off [0.0 0.1 0.2 0.3 0.4 0.5 0.6]
+#define HAZE_DISTANCE 24.0       // Blocks over which the haze builds up [8.0 12.0 16.0 24.0 32.0 48.0]
+// [Claude, 15 Dec, bug fixes] Default 16 -> 32. With render distance 8 the
+// world can end at ~112 blocks (Likely: the server sends 8 chunks and Sodium
+// only draws a chunk whose neighbours are loaded), so 16 put the solid point
+// right on the edge. 32 makes it solid at 96 blocks, safely before.
 
 #define SMOG                    // Grey smog sky day and night; fog takes the same colour
-#define SMOG_DAY 0.65           // Smog brightness by day [0.4 0.5 0.6 0.65 0.7 0.8]
+#define SMOG_DAY 0.7            // Smog brightness by day [0.4 0.5 0.6 0.65 0.7 0.8]
+// [Claude, 15 Dec] Default 0.65 -> 0.7: the sky and fog no longer add 10% of
+// Minecraft's (brighter) fog colour, so 0.7 keeps them about as bright as before.
 #define SMOG_NIGHT 0.06         // Smog brightness at night [0.0 0.03 0.06 0.1 0.15]
+#define SMOG_BLUE 0.05          // Blue hue of the smog sky and fog: 0 = neutral grey [0.0 0.02 0.04 0.05 0.06 0.08 0.10 0.15]
 #define SMOG_SHOW_THROUGH 0.1   // How much of the sun, moon and stars shows through [0.0 0.05 0.1 0.2 0.3]
 #define SMOG_LAYER              // Tall things fade into the smog
 #define SMOG_LAYER_START 128.0  // Where the layer starts, in blocks above the bottom of the world (Y -64) [0.0 4.0 8.0 12.0 16.0 20.0 24.0 28.0 32.0 36.0 40.0 44.0 48.0 52.0 56.0 60.0 64.0 68.0 72.0 76.0 80.0 84.0 88.0 92.0 96.0 100.0 104.0 108.0 112.0 116.0 120.0 124.0 128.0 132.0 136.0 140.0 144.0 148.0 152.0 156.0 160.0 164.0 168.0 172.0 176.0 180.0 184.0 188.0 192.0 196.0 200.0 204.0 208.0 212.0 216.0 220.0 224.0 228.0 232.0 236.0 240.0 244.0 248.0 252.0 256.0 260.0 264.0 268.0 272.0 276.0 280.0 284.0 288.0 292.0 296.0 300.0 304.0 308.0 312.0 316.0 320.0]
 #define SMOG_LAYER_THICKNESS 128.0 // Blocks from the start of the layer to full thickness [8.0 16.0 24.0 32.0 48.0 64.0 96.0 128.0 192.0 256.0]
 #define SMOG_LAYER_MAX 1.0      // How thick the layer gets at most [0.25 0.5 0.6 0.7 0.8 0.9 1.0]
+
+// [Claude, 15 Dec, bug fixes] Underwater fog. Before this, the smog fog also
+// ran underwater, so murky water faded into bright grey ("white fog underwater").
+#define UNDERWATER_FOG          // Murky fog in the water colour when your head is underwater
+#define UNDERWATER_FOG_DISTANCE 24.0 // Blocks at which the water fog is (almost) solid [8.0 12.0 16.0 24.0 32.0 48.0 64.0 96.0]
+#define UNDERWATER_FOG_BRIGHTNESS 1.0 // Water fog brightness, times the water colour [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+// Exact copies of the water colour options in gbuffers_water.fsh (Iris only
+// switches an option in files that define it; defaults must match exactly).
+#define WATER_R 0.28            // Water colour, red [0.00 0.02 0.04 0.06 0.08 0.10 0.12 0.14 0.16 0.18 0.20 0.22 0.24 0.26 0.28 0.30 0.32 0.34 0.36 0.38 0.40 0.42 0.44 0.46 0.48 0.50 0.52 0.54 0.56 0.58 0.60 0.62 0.64 0.66 0.68 0.70 0.72 0.74 0.76 0.78 0.80 0.82 0.84 0.86 0.88 0.90 0.92 0.94 0.96 0.98 1.00]
+#define WATER_G 0.22            // Water colour, green [0.00 0.02 0.04 0.06 0.08 0.10 0.12 0.14 0.16 0.18 0.20 0.22 0.24 0.26 0.28 0.30 0.32 0.34 0.36 0.38 0.40 0.42 0.44 0.46 0.48 0.50 0.52 0.54 0.56 0.58 0.60 0.62 0.64 0.66 0.68 0.70 0.72 0.74 0.76 0.78 0.80 0.82 0.84 0.86 0.88 0.90 0.92 0.94 0.96 0.98 1.00]
+#define WATER_B 0.12            // Water colour, blue [0.00 0.02 0.04 0.06 0.08 0.10 0.12 0.14 0.16 0.18 0.20 0.22 0.24 0.26 0.28 0.30 0.32 0.34 0.36 0.38 0.40 0.42 0.44 0.46 0.48 0.50 0.52 0.54 0.56 0.58 0.60 0.62 0.64 0.66 0.68 0.70 0.72 0.74 0.76 0.78 0.80 0.82 0.84 0.86 0.88 0.90 0.92 0.94 0.96 0.98 1.00]
+#define WATER_BRIGHTNESS 1.0    // [0.5 0.6 0.7 0.8 0.9 1.0 1.2 1.4 1.6]
+
+
+// [Claude, 16 Dec] Exposure and contrast (Korulein: noon far too bright, nights
+// too bright for a fog-covered city). Applied to the final image, sky and fog
+// included, so they still match each other.
+#define EXPOSURE_DAY 0.85        // Overall brightness by day [0.5 0.6 0.7 0.8 0.85 0.9 1.0 1.1 1.2]
+#define EXPOSURE_NIGHT 0.6       // Overall brightness at night [0.3 0.4 0.5 0.6 0.7 0.8 1.0]
+#define CONTRAST 1.25            // Darks get darker faster than lights: lamps stand out more [1.0 1.1 1.2 1.25 1.3 1.4 1.5 1.75 2.0]
+// [Claude, 16 Dec] Tilts the sun and moon's path away from straight overhead, so
+// shadows fall at an angle all day, as at a northern latitude (Iris/OptiFine setting).
+const float sunPathRotation = -30.0; // Sun path tilt in degrees [0.0 -10.0 -20.0 -30.0 -40.0 -50.0]
 
 #define GREYSCALE               // Desaturation
 #define SATURATION 0.6          // Saturation Scaling [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 ]
@@ -62,6 +99,7 @@
 uniform sampler2D colortex0;   // the image drawn so far, without glass and water (those are in colortex3)
 uniform sampler2D colortex2;   // flags: g = name tag (written in gbuffers_entities_translucent)
 uniform sampler2D colortex3;   // [Claude, 15 Dec] glass and water, from gbuffers_water: colour already multiplied by alpha, a = how much they cover
+uniform sampler2D colortex4;   // [Claude, 15 Dec, bug fixes] r = raw depth of the nearest glass/water pane, from gbuffers_water
 uniform sampler2D depthtex0;   // depth of everything, translucents included (so: the nearest glass)
 uniform sampler2D depthtex1;   // [Claude, 15 Dec] depth without translucents (so: what's behind the glass)
 uniform sampler2D depthtex2;   // [Claude, 15 Dec] like depthtex1 but also without the held item
@@ -74,6 +112,7 @@ uniform float viewWidth;
 uniform float viewHeight;
 uniform float far;             // render distance in blocks
 uniform vec3 fogColor;         // Minecraft's own fog colour (biome, time, underwater)
+uniform int isEyeInWater;      // [Claude, 15 Dec, bug fixes] 0 air, 1 water, 2 lava, 3 powder snow
 
 in vec2 texcoord;
 
@@ -85,12 +124,19 @@ layout(location = 1) out vec4 outlineMask;  // -> colortex1, read by FXAA in fin
 // That is already the default for colortex3; written out so it's visible.
 // (Clear colours may only be declared in composite or deferred programs.)
 const vec4 colortex3ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+// [Claude, 15 Dec, bug fixes] colortex4 holds a depth, so one 32-bit float
+// channel (8 bits would be far too coarse), cleared to 1.0 = "nothing, far away".
+const vec4 colortex4ClearColor = vec4(1.0, 1.0, 1.0, 1.0);
 /*
 const int colortex3Format = RGBA8;
+const int colortex4Format = R32F;
 */
 
 // [Claude, 15 Dec] Fog and smog maths, shared with gbuffers_water.
 #include "/lib/kafka_fog.glsl"
+// [Claude, 15 Dec, bug fixes] Water colour, for the underwater fog.
+// (No comment after an #include: Iris reads the rest of the line as the path.)
+#include "/lib/kafka_water.glsl"
 
 // Raw depth (0..1, non-linear) -> distance from the camera in blocks.
 // Undoes the projection with its inverse matrix instead of the
@@ -173,11 +219,17 @@ float fogAmountAt(vec2 uv, float rawDepth, float dist, out float layer) {
 #ifdef FOG_EDGE
 	fogAmount = max(fogAmount, kafkaEdgeFog(worldPos));
 #endif
-#if defined SMOG && defined SMOG_LAYER
+// [Claude, 15 Dec, bug fixes] Two plain #ifdefs instead of
+// "#if defined SMOG && defined SMOG_LAYER": Iris didn't pick SMOG_LAYER up
+// as an option from that line, so its menu toggle did nothing.
+#ifdef SMOG
+#ifdef SMOG_LAYER
 	layer = kafkaSmogLayer(worldPos);
 	fogAmount = max(fogAmount, layer);
 #endif
-	return fogAmount;
+#endif
+	// [Claude, 16 Dec] plus the light haze
+	return kafkaAddHaze(fogAmount, dist);
 }
 
 void main() {
@@ -200,6 +252,22 @@ void main() {
 	// leave the glass layer out there.
 	bool  isHand   = texture(depthtex1, texcoord).r < texture(depthtex2, texcoord).r;
 	bool  hasGlass = glass.a > 0.001 && !isHand;
+
+	// [Claude, 15 Dec, bug fixes] Things drawn *after* the water that sit in
+	// front of it (see-through particles, the Wakes mod's splashes) land in
+	// colortex0, under the glass layer, so laying the water over them turned
+	// white foam brown. They write depth, so depthtex0 (nearest of everything)
+	// is then clearly nearer than the water's own depth (colortex4). In that
+	// case, leave the water layer out at this pixel. Limit: where such a thing
+	// is partly see-through, the bed behind it shows untinted by the water.
+	// Things drawn *before* the water were already handled by the depth test.
+	if (hasGlass) {
+		float frontDist = linearDepthFrom(texcoord, glassRaw);
+		float waterDist = linearDepthFrom(texcoord, texture(colortex4, texcoord).r);
+		// Margin: 2 cm, or 0.2% of the distance far away, so the water surface
+		// itself never counts as "in front of the water".
+		if (frontDist < waterDist - max(0.02, 0.002 * waterDist)) hasGlass = false;
+	}
 	float cover    = hasGlass ? glass.a : 0.0;
 
 	float rawDepth = hasGlass ? texture(depthtex1, texcoord).r : glassRaw;
@@ -232,20 +300,29 @@ void main() {
 	hazeColor = kafkaSmogColor();   // [Claude, 15 Dec] now in lib/kafka_fog.glsl
 	if (isSky) {
 		// Replace the sky with smog; let a hint of sun, moon and stars through.
-		color.rgb = mix(hazeColor, color.rgb, SMOG_SHOW_THROUGH);
+		// [Claude, 15 Dec] gbuffers_skybasic now draws the dome black, so color is
+		// only sun, moon and stars: add a little of them on top of the smog.
+		color.rgb = hazeColor + SMOG_SHOW_THROUGH * color.rgb;
 	}
 #endif
 
-	// [Claude, 13 Dec] Colour that fully fogged terrain fades to. With smog on,
-	// the sky at the horizon is haze plus a little of the vanilla sky, and the
-	// vanilla sky at the horizon is exactly fogColor (gbuffers_skybasic). Using
-	// the same mix here makes far terrain melt into the sky with no seam.
+	// [Claude, 13 Dec, updated 15 Dec] Colour that fully fogged terrain fades to.
+	// With smog on it is exactly the sky colour (see below).
 	vec3 farColor = hazeColor;
 #ifdef SMOG
-	farColor = mix(hazeColor, fogColor, SMOG_SHOW_THROUGH);
+	// [Claude, 15 Dec] Exactly the sky colour now (sky = this + sun/moon/stars),
+	// so fully fogged things vanish into the sky. No fogColor in either.
+	farColor = hazeColor;
 #endif
 
-	if (!isSky) {
+	// [Claude, 15 Dec, bug fixes] Underwater the smog fog is switched off:
+	// the water fog further down replaces it.
+	bool underwater = false;
+#ifdef UNDERWATER_FOG
+	underwater = isEyeInWater == 1;
+#endif
+
+	if (!isSky && !underwater) {
 		float fogAmount = fogAmountAt(texcoord, rawDepth, centre, layer);
 		color.rgb = mix(color.rgb, farColor, fogAmount);
 	}
@@ -274,7 +351,34 @@ void main() {
 		layer = max(layer * (1.0 - glass.a), glassLayer);  // debug view only
 	}
 
+#ifdef UNDERWATER_FOG
+	// [Claude, 15 Dec, bug fixes] Water fog. Runs after the glass layer, because
+	// underwater the fog is the water between your eye and the *first* thing
+	// you see, which may be the water surface itself: so the distance comes
+	// from depthtex0 (nearest anything). Sky counts as infinitely far.
+	// 1 - exp(-3 x d / D) is about 95% solid at D = UNDERWATER_FOG_DISTANCE.
+	// Colour: the water colour, dimmed at night and in rain by the same amount
+	// as the smog (smog colour / its daytime value), so it follows day/night.
+	if (underwater) {
+		float nearDist  = glassRaw >= 1.0 ? 1e6 : linearDepthFrom(texcoord, glassRaw);
+		float waterFog  = 1.0 - exp(-3.0 * nearDist / UNDERWATER_FOG_DISTANCE);
+		float daylight  = 1.0;
+	#ifdef SMOG
+		daylight = kafkaSmogColor().b / SMOG_DAY;   // [Claude, 15 Dec] .b: the untinted channel
+	#endif
+		vec3 waterFogColor = vec3(WATER_R, WATER_G, WATER_B) * WATER_BRIGHTNESS
+		                   * UNDERWATER_FOG_BRIGHTNESS * daylight;
+		color.rgb = mix(color.rgb, waterFogColor, waterFog);
+	}
+#endif
+
 	// Desaturation now runs last, so the fog colour is desaturated too.
+	// [Claude, 16 Dec] Exposure (day/night) then contrast. pow() with a power above 1
+	// pulls dark values down much more than bright ones (0.2 -> 0.13, 0.9 -> 0.88 at 1.25).
+	float dayAmount = smoothstep(-0.1, 0.15, sin(sunAngle * 6.2831853));
+	color.rgb *= mix(EXPOSURE_NIGHT, EXPOSURE_DAY, dayAmount);
+	color.rgb = pow(clamp(color.rgb, 0.0, 1.0), vec3(CONTRAST));
+
 #ifdef GREYSCALE
 	float grey = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
 	color.rgb = mix(vec3(grey), color.rgb, SATURATION);

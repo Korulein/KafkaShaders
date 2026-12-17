@@ -6,6 +6,8 @@ screen.WATER_SCREEN=Water
 screen.COLOUR_SCREEN=Colour
 screen.AA_SCREEN=Anti-aliasing
 screen.DEBUG_SCREEN=Debug
+screen.SHADOW_SCREEN=Shadows
+screen.EXPERIMENT_SCREEN=Experiments
 
 option.OUTLINES=Outlines
 option.OUTLINE_THICKNESS=Line Thickness (up close)
@@ -22,6 +24,7 @@ option.FOG_DENSITY=Fog Density
 option.FOG_EDGE=Hide World Edge
 option.FOG_EDGE_START=Edge Fog Start (share of render distance)
 option.FOG_EDGE_MARGIN=Edge Fog Solid Before Edge (blocks)
+option.FOG_EDGE_CURVE=Edge Fog Curve
 
 option.SMOG=Smog Sky
 option.SMOG_DAY=Day Brightness
@@ -38,12 +41,32 @@ option.WATER_G=Water Green
 option.WATER_B=Water Blue
 option.WATER_BRIGHTNESS=Water Brightness
 option.WATER_OPACITY=Water Opacity
+option.UNDERWATER_FOG=Underwater Fog
+option.UNDERWATER_FOG_DISTANCE=Underwater Fog Distance (blocks)
+option.UNDERWATER_FOG_BRIGHTNESS=Underwater Fog Brightness
+option.WATER_PARTICLES=Murky Water Particles
 
 option.GREYSCALE=Desaturation
 option.SATURATION=Saturation
+option.LIGHT_BANDS=Light Bands (toon)
+option.LIGHT_BAND_SOFTNESS=Light Band Softness
+option.PIXEL_LIGHTING=Pixel-Grid Lighting
 
 option.FXAA=FXAA
 option.FXAA_OUTLINES_ONLY=Outlines Only
 option.SUBPIXEL_QUALITY=Sub-pixel Softening
 
 option.DEBUG_MASKS=Show Masks
+
+option.SHADOWS=Pixel Shadows
+option.SHADOW_DARKNESS=Shadow Darkness
+option.shadowMapResolution=Shadow Map Size
+option.shadowDistance=Shadow Distance (blocks)
+option.SHADOW_SOFTNESS=Shadow Softness
+option.SHADOW_NIGHT=Moon Shadow Strength
+option.HAZE_STRENGTH=Haze Strength
+option.HAZE_DISTANCE=Haze Distance (blocks)
+option.EXPOSURE_DAY=Exposure (Day)
+option.EXPOSURE_NIGHT=Exposure (Night)
+option.CONTRAST=Contrast
+option.sunPathRotation=Sun Path Tilt
