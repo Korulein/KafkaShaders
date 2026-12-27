@@ -113,6 +113,7 @@ uniform float viewHeight;
 uniform float far;             // render distance in blocks
 uniform vec3 fogColor;         // Minecraft's own fog colour (biome, time, underwater)
 uniform int isEyeInWater;      // [Claude, 15 Dec, bug fixes] 0 air, 1 water, 2 lava, 3 powder snow
+uniform float kafka_tension;   // [Claude, 17 Dec] 0..1 from the KafkaUtils mod (/kafka tension); 0 when the mod is absent
 
 in vec2 texcoord;
 
@@ -383,6 +384,11 @@ void main() {
 	float grey = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
 	color.rgb = mix(vec3(grey), color.rgb, SATURATION);
 #endif
+
+	// [Claude, 17 Dec] kafka_tension (KafkaUtils): fades the screen to full grey.
+	// Outside the GREYSCALE #ifdef so it still works with that option off.
+	float kLuma = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+	color.rgb = mix(color.rgb, vec3(kLuma), kafka_tension);
 
 	// Tell FXAA (in final) where the lines are.
 	// [Claude, 15 Dec] Scene lines count where the glass doesn't cover them.

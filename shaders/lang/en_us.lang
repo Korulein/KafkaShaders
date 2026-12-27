@@ -70,3 +70,9 @@ option.EXPOSURE_DAY=Exposure (Day)
 option.EXPOSURE_NIGHT=Exposure (Night)
 option.CONTRAST=Contrast
 option.sunPathRotation=Sun Path Tilt
+
+# [Claude, 17 Dec] Default-settings profiles (see shaders.properties).
+profile.CITY=Kafka City
+profile.CITY.comment=For the city (streets at Y 32): smog layer from Y 40, full grey by Y 136.
+profile.VANILLA=Vanilla Test World
+profile.VANILLA.comment=Pack defaults with the smog layer off, so mountains stay visible.
