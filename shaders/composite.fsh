@@ -26,6 +26,8 @@
 //         fogged per pane in gbuffers_water instead of here.
 //         Bug fixes (15 Dec, Claude-written): underwater, the smog fog is off
 //         and a short water-coloured fog is laid over everything instead.
+//         30 Dec 2026, Claude-written: rain and snow get their own layer
+//         (colortex5, filled by gbuffers_weather), laid on top of the glass.
 // WHAT:   Depth-based outlines -> fog -> desaturation.
 // REF:    LearnOpenGL "Depth testing" (linearising depth).
 // =====================================================================
@@ -100,6 +102,7 @@ uniform sampler2D colortex0;   // the image drawn so far, without glass and wate
 uniform sampler2D colortex2;   // flags: g = name tag (written in gbuffers_entities_translucent)
 uniform sampler2D colortex3;   // [Claude, 15 Dec] glass and water, from gbuffers_water: colour already multiplied by alpha, a = how much they cover
 uniform sampler2D colortex4;   // [Claude, 15 Dec, bug fixes] r = raw depth of the nearest glass/water pane, from gbuffers_water
+uniform sampler2D colortex5;   // [Claude, 30 Dec] rain and snow, from gbuffers_weather: already fogged, colour multiplied by alpha, a = how much they cover
 uniform sampler2D depthtex0;   // depth of everything, translucents included (so: the nearest glass)
 uniform sampler2D depthtex1;   // [Claude, 15 Dec] depth without translucents (so: what's behind the glass)
 uniform sampler2D depthtex2;   // [Claude, 15 Dec] like depthtex1 but also without the held item
@@ -128,9 +131,12 @@ const vec4 colortex3ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 // [Claude, 15 Dec, bug fixes] colortex4 holds a depth, so one 32-bit float
 // channel (8 bits would be far too coarse), cleared to 1.0 = "nothing, far away".
 const vec4 colortex4ClearColor = vec4(1.0, 1.0, 1.0, 1.0);
+// [Claude, 30 Dec] colortex5 (rain and snow) starts empty, like colortex3.
+const vec4 colortex5ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 /*
 const int colortex3Format = RGBA8;
 const int colortex4Format = R32F;
+const int colortex5Format = RGBA8;
 */
 
 // [Claude, 15 Dec] Fog and smog maths, shared with gbuffers_water.
@@ -350,6 +356,17 @@ void main() {
 	#endif
 
 		layer = max(layer * (1.0 - glass.a), glassLayer);  // debug view only
+	}
+
+	// [Claude, 30 Dec] Rain and snow: laid over the finished scene, with their
+	// own fog already in them (gbuffers_weather). They are depth-tested when
+	// drawn, so what's in colortex5 is in front of everything drawn before it,
+	// glass and water included. Only a see-through held item (a glass block) is
+	// drawn later: Iris squeezes the hand's depth to 0.5 +- half MC_HAND_DEPTH,
+	// nearer than any of the world, so the rain is left out there.
+	vec4 rain = texture(colortex5, texcoord);
+	if (glassRaw > 0.5 + 0.5 * MC_HAND_DEPTH) {
+		color.rgb = color.rgb * (1.0 - rain.a) + rain.rgb;
 	}
 
 #ifdef UNDERWATER_FOG
